@@ -48,8 +48,9 @@ A lightweight Windows desktop app for managing a local audio collection.
   select a watched folder to browse its tracks, optionally including
   subfolders. Existing and newly detected files are added to **Song List**
   automatically after they are stable.
-- Play selected tracks with two-row transport, seek, volume and mute controls,
-  plus an equalizer preset selector; continue to the next visible track when playback finishes.
+- Play selected tra cks with a large Play/Pause button at the left of the two-row
+  transport, seek, volume and mute controls, plus an equalizer preset selector;
+  continue to the next visible track when playback finishes.
 - Search MusicBrainz by title and artist or identify tracks by AcoustID fingerprint;
   review candidates before applying their tags.
 
@@ -215,10 +216,13 @@ playing, **Play** becomes **Pause**; pressing it pauses playback, and **Play**
 resumes from that position. **Stop** stops playback and returns the cursor to
 the selection start while keeping the selection. **Clear Selection** removes
 the range and returns the cursor to the beginning.
-**Zoom In**, **Zoom Out**, and **Fit All** adjust the waveform view.
-Each editor has independent playback and mute controls, and a vertical playhead
-tracks playback. **Cut** removes the selected audio and joins the remaining
-parts; **Undo** can restore multiple cuts until the next save. **Save** either
+**Zoom In**, **Zoom Out**, and **Fit All** adjust the waveform view. Each editor
+has a compact icon-only toolbar for mute, play/pause, stop, keeping or cutting
+the selection, clearing the selection, and deleting the source. Playback and
+mute controls are independent between editors, and a vertical playhead tracks
+playback. **Keep Selection** discards audio before and after the selected range;
+**Cut Selection** removes the selected audio and joins the remaining parts.
+**Undo** can restore multiple edits until the next save. **Save** either
 replaces the original after confirmation or creates a timestamped copy beside
 it, such as `song_20261128111001.mp3`. **Delete Source…** removes the original
 file and its catalog entry after confirmation, and discards any unsaved cuts.

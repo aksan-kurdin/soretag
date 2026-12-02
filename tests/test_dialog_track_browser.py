@@ -1426,6 +1426,18 @@ class TrackBrowserTests(unittest.TestCase):
             if player_layout is None:
                 self.fail("Player layout was not created.")
             self.assertEqual(player_layout.count(), 2)
+            self.assertIs(player_layout.itemAt(0).widget(), window.play_button)
+            self.assertLess(
+                window.play_button.mapTo(window.player_bar, QPoint(0, 0)).x(),
+                window.previous_button.mapTo(window.player_bar, QPoint(0, 0)).x(),
+            )
+            self.assertGreaterEqual(
+                window.play_button.height(),
+                2 * window.previous_button.height(),
+            )
+            player_rows = player_layout.itemAt(1).widget().layout()
+            self.assertIsNotNone(player_rows)
+            self.assertEqual(player_rows.count(), 2)
         finally:
             window.folder_monitor.timer.stop()
             window.close()
@@ -1447,14 +1459,23 @@ class TrackBrowserTests(unittest.TestCase):
             player_layout = window.player_bar.layout()
             if player_layout is None:
                 self.fail("Player layout was not created.")
-            transport_item = player_layout.itemAt(0)
+            play_item = player_layout.itemAt(0)
+            if play_item is None or play_item.widget() is not window.play_button:
+                self.fail("Large Play/Pause button was not placed at the left.")
+            rows_item = player_layout.itemAt(1)
+            if rows_item is None or rows_item.widget() is None:
+                self.fail("Player control rows were not created.")
+            rows_layout = rows_item.widget().layout()
+            if rows_layout is None:
+                self.fail("Player control rows layout was not created.")
+            transport_item = rows_layout.itemAt(0)
             if transport_item is None:
                 self.fail("Player transport row was not created.")
             transport_row = transport_item.layout()
             if transport_row is None:
                 self.fail("Player transport row layout was not created.")
             transport_widgets = []
-            for index in range(6):
+            for index in range(5):
                 item = transport_row.itemAt(index)
                 if item is None:
                     self.fail("A transport control was not created.")
@@ -1463,14 +1484,13 @@ class TrackBrowserTests(unittest.TestCase):
                 transport_widgets,
                 [
                     window.previous_button,
-                    window.play_button,
                     window.stop_button,
                     window.next_button,
                     window.equalizer_preset_combo,
                     window.equalizer_button,
                 ],
             )
-            seek_volume_item = player_layout.itemAt(1)
+            seek_volume_item = rows_layout.itemAt(1)
             if seek_volume_item is None:
                 self.fail("Player seek and volume row was not created.")
             seek_volume_row = seek_volume_item.layout()

@@ -11,7 +11,7 @@ from mutagen import File as MutagenFile
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolButton
 
 from audio_manager.catalog import Catalog
 from audio_manager.ffmpeg_player import (
@@ -27,6 +27,7 @@ from audio_manager.mp3_cutter_dialog import (
     export_mp3_segment,
     export_mp3_segments,
     get_ffmpeg_executable,
+    keep_timeline_segments,
     timestamped_copy_path,
 )
 
@@ -140,6 +141,84 @@ class MP3CutterTests(unittest.TestCase):
 
         self.assertEqual(result, ((0, 500), (2500, 5000)))
 
+    def test_keep_maps_selection_across_existing_segments(self) -> None:
+        result = keep_timeline_segments(
+            ((0, 1000), (2000, 5000)),
+            500,
+            1500,
+        )
+
+        self.assertEqual(result, ((500, 1000), (2000, 2500)))
+
+    def test_keep_rejects_invalid_timeline_ranges(self) -> None:
+        for start_ms, end_ms in ((-1, 100), (100, 100), (0, 5001)):
+            with self.subTest(start_ms=start_ms, end_ms=end_ms):
+                with self.assertRaises(ValueError):
+                    keep_timeline_segments(((0, 5000),), start_ms, end_ms)
+
+    def test_keep_selection_is_undoable(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            editor = MP3TrackEditor(Catalog(Path(temporary) / "catalog.sqlite3"))
+            editor.source = Path(temporary) / "source.mp3"
+            editor.duration_ms = 10_000
+            editor._source_duration_ms = 10_000
+            editor._segments = ((0, 10_000),)
+            editor._saved_segments = editor._segments
+            editor._original_waveform = QImage(
+                1600,
+                180,
+                QImage.Format.Format_RGB32,
+            )
+            editor.waveform.set_waveform(editor._original_waveform, 10_000)
+            editor.waveform.set_selection(2000, 6000)
+            editor.start_input.setRange(0, 9.999)
+            editor.end_input.setRange(0, 10)
+            editor.start_input.setValue(2)
+            editor.end_input.setValue(6)
+
+            editor._keep_selection()
+
+            self.assertEqual(editor._segments, ((2000, 6000),))
+            self.assertFalse(editor.waveform.has_selection)
+            self.assertTrue(editor._has_unsaved_edits)
+            self.assertEqual(len(editor._undo_stack), 1)
+
+            editor._undo_cut()
+
+            self.assertEqual(editor._segments, ((0, 10_000),))
+            self.assertEqual((editor.start_input.value(), editor.end_input.value()), (2, 6))
+            self.assertFalse(editor._has_unsaved_edits)
+            editor.deleteLater()
+
+    def test_editor_actions_are_icon_only_and_in_requested_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            editor = MP3TrackEditor(Catalog(Path(temporary) / "catalog.sqlite3"))
+            buttons = (
+                editor.mute_button,
+                editor.play_button,
+                editor.stop_button,
+                editor.keep_button,
+                editor.cut_button,
+                editor.clear_selection_button,
+                editor.delete_button,
+            )
+            header = editor.layout().itemAt(0).layout()
+            self.assertIsNotNone(header)
+            self.assertEqual(
+                [header.itemAt(index + 1).widget() for index in range(len(buttons))],
+                list(buttons),
+            )
+            for button in buttons:
+                self.assertIsInstance(button, QToolButton)
+                self.assertEqual(button.width(), 28)
+                self.assertEqual(button.height(), 28)
+                self.assertTrue(button.toolTip())
+            self.assertEqual(editor.play_button.text(), "")
+            self.assertFalse(editor.play_button.icon().isNull())
+            self.assertEqual(editor.mute_button.text(), "")
+            self.assertFalse(editor.mute_button.icon().isNull())
+            editor.deleteLater()
+
     def test_editor_supports_multiple_undo_steps_to_saved_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             editor = MP3TrackEditor(Catalog(Path(temporary) / "catalog.sqlite3"))
@@ -231,7 +310,7 @@ class MP3CutterTests(unittest.TestCase):
             editor.source = Path(temporary) / "source.mp3"
             editor.player._state = PlaybackState.PlayingState
             editor._playback_state_changed(PlaybackState.PlayingState)
-            self.assertEqual(editor.play_button.text(), "Pause")
+            self.assertEqual(editor.play_button.toolTip(), "Pause playback")
 
             with patch.object(editor.player, "pause") as pause:
                 editor._play()
@@ -239,7 +318,7 @@ class MP3CutterTests(unittest.TestCase):
 
             editor.player._state = PlaybackState.PausedState
             editor._playback_state_changed(PlaybackState.PausedState)
-            self.assertEqual(editor.play_button.text(), "Play")
+            self.assertEqual(editor.play_button.toolTip(), "Play selected audio")
             with patch.object(editor.player, "resume") as resume:
                 editor._play()
             resume.assert_called_once_with()
@@ -268,7 +347,7 @@ class MP3CutterTests(unittest.TestCase):
             self.assertEqual(editor.waveform.playhead_ms, 1000)
             self.assertEqual(editor.start_input.value(), 1)
             self.assertEqual(editor.end_input.value(), 2.5)
-            self.assertEqual(editor.play_button.text(), "Play")
+            self.assertEqual(editor.play_button.toolTip(), "Play selected audio")
             editor.deleteLater()
 
     def test_segment_playback_is_paced_after_trimming(self) -> None:

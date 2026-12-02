@@ -51,7 +51,10 @@ def cut_timeline_segments(
     start_ms: int,
     end_ms: int,
 ) -> tuple[AudioSegment, ...]:
-    duration_ms = sum(segment_end - segment_start for segment_start, segment_end in segments)
+    duration_ms = sum(
+        segment_end - segment_start
+        for segment_start, segment_end in segments
+    )
     if start_ms < 0 or end_ms <= start_ms or end_ms > duration_ms:
         raise ValueError("Select a valid range within the edited audio.")
     if end_ms - start_ms >= duration_ms:
@@ -79,6 +82,35 @@ def cut_timeline_segments(
         for segment_start, segment_end in kept_segments
         if segment_end > segment_start
     )
+
+
+def keep_timeline_segments(
+    segments: tuple[AudioSegment, ...] | list[AudioSegment],
+    start_ms: int,
+    end_ms: int,
+) -> tuple[AudioSegment, ...]:
+    duration_ms = sum(segment_end - segment_start for segment_start, segment_end in segments)
+    if start_ms < 0 or end_ms <= start_ms or end_ms > duration_ms:
+        raise ValueError("Select a valid range within the edited audio.")
+
+    kept_segments: list[AudioSegment] = []
+    timeline_position = 0
+    for segment_start, segment_end in segments:
+        timeline_end = timeline_position + segment_end - segment_start
+        overlap_start = max(timeline_position, start_ms)
+        overlap_end = min(timeline_end, end_ms)
+        if overlap_end > overlap_start:
+            kept_segments.append(
+                (
+                    segment_start + overlap_start - timeline_position,
+                    segment_start + overlap_end - timeline_position,
+                )
+            )
+        timeline_position = timeline_end
+
+    if not kept_segments:
+        raise ValueError("The selection does not contain any audio.")
+    return tuple(kept_segments)
 
 
 def compose_waveform(
@@ -627,45 +659,37 @@ class MP3TrackEditor(QGroupBox):
         self.source_label = QLabel("No MP3 file loaded.")
         self.source_label.setWordWrap(True)
         self.source_label.setToolTip("")
-        self.play_button = QPushButton("Play")
+        self.play_button = self._standard_icon_button(
+            QStyle.StandardPixmap.SP_MediaPlay,
+            "Play selected audio",
+        )
         self.play_button.setEnabled(False)
         self.play_button.clicked.connect(self._play)
-        play_button_size = self.play_button.sizeHint()
-        self.play_button.setText("Pause")
-        pause_button_size = self.play_button.sizeHint()
-        self.play_button.setText("Play")
-        self.play_button.setFixedSize(
-            QSize(
-                max(play_button_size.width(), pause_button_size.width()),
-                max(play_button_size.height(), pause_button_size.height()),
-            )
+        self.clear_selection_button = self._icon_button(
+            "×",
+            "Clear selection",
         )
-        self.clear_selection_button = QPushButton("Clear Selection")
         self.clear_selection_button.setEnabled(False)
         self.clear_selection_button.clicked.connect(self._clear_selection)
-        self.clear_selection_button.setFixedSize(
-            self.clear_selection_button.sizeHint()
+        self.stop_button = self._standard_icon_button(
+            QStyle.StandardPixmap.SP_MediaStop,
+            "Stop playback",
         )
-        self.stop_button = QPushButton("Stop")
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self._stop_and_reset_cursor)
-        self.stop_button.setFixedSize(self.stop_button.sizeHint())
-        self.mute_button = QPushButton("Mute")
+        self.mute_button = self._standard_icon_button(
+            QStyle.StandardPixmap.SP_MediaVolume,
+            "Mute",
+        )
         self.mute_button.setCheckable(True)
         self.mute_button.setEnabled(False)
         self.mute_button.toggled.connect(self._set_muted)
-        self.mute_button.setText("Unmute")
-        mute_size = self.mute_button.sizeHint()
-        self.mute_button.setText("Mute")
-        mute_size = QSize(
-            max(mute_size.width(), self.mute_button.sizeHint().width()),
-            max(mute_size.height(), self.mute_button.sizeHint().height()),
+        self.delete_button = self._standard_icon_button(
+            QStyle.StandardPixmap.SP_TrashIcon,
+            "Delete source",
         )
-        self.mute_button.setFixedSize(mute_size)
-        self.delete_button = QPushButton("Delete Source…")
         self.delete_button.setEnabled(False)
         self.delete_button.clicked.connect(self._delete_source)
-        self.delete_button.setFixedSize(self.delete_button.sizeHint())
 
         self.waveform = WaveformWidget()
         self.waveform.setSizePolicy(
@@ -708,10 +732,16 @@ class MP3TrackEditor(QGroupBox):
         self.waveform.selectionChanged.connect(self._waveform_selection_changed)
         self.selection_length_label = QLabel("Selection length: 00:00.000")
 
-        self.cut_button = self._icon_button("✂", "Cut selected audio")
+        self.keep_button = self._standard_icon_button(
+            QStyle.StandardPixmap.SP_DialogApplyButton,
+            "Keep selection and discard audio outside it",
+        )
+        self.keep_button.setEnabled(False)
+        self.keep_button.clicked.connect(self._keep_selection)
+        self.cut_button = self._icon_button("✂", "Cut selection")
         self.cut_button.setEnabled(False)
         self.cut_button.clicked.connect(self._cut_selection)
-        self.undo_button = self._icon_button("↶", "Undo last cut")
+        self.undo_button = self._icon_button("↶", "Undo last edit")
         self.undo_button.setEnabled(False)
         self.undo_button.clicked.connect(self._undo_cut)
 
@@ -736,10 +766,12 @@ class MP3TrackEditor(QGroupBox):
 
         header = QHBoxLayout()
         header.addWidget(self.source_label, 1)
-        header.addWidget(self.play_button)
-        header.addWidget(self.clear_selection_button)
-        header.addWidget(self.stop_button)
         header.addWidget(self.mute_button)
+        header.addWidget(self.play_button)
+        header.addWidget(self.stop_button)
+        header.addWidget(self.keep_button)
+        header.addWidget(self.cut_button)
+        header.addWidget(self.clear_selection_button)
         header.addWidget(self.delete_button)
 
         controls = QHBoxLayout()
@@ -752,7 +784,6 @@ class MP3TrackEditor(QGroupBox):
         controls.addWidget(self.fit_all_button)
         controls.addWidget(self.zoom_label)
         controls.addWidget(self.waveform_scroll, 1)
-        controls.addWidget(self.cut_button)
         controls.addWidget(self.undo_button)
 
         save_row = QHBoxLayout()
@@ -788,6 +819,20 @@ class MP3TrackEditor(QGroupBox):
     def _icon_button(self, symbol: str, tooltip: str) -> QToolButton:
         button = QToolButton()
         button.setText(symbol)
+        button.setToolTip(tooltip)
+        button.setAccessibleName(tooltip)
+        button.setFixedSize(28, 28)
+        button.setAutoRaise(True)
+        return button
+
+    def _standard_icon_button(
+        self,
+        icon: QStyle.StandardPixmap,
+        tooltip: str,
+    ) -> QToolButton:
+        button = QToolButton()
+        button.setIcon(self.style().standardIcon(icon))
+        button.setIconSize(QSize(16, 16))
         button.setToolTip(tooltip)
         button.setAccessibleName(tooltip)
         button.setFixedSize(28, 28)
@@ -942,7 +987,15 @@ class MP3TrackEditor(QGroupBox):
             and selection_end > selection_start
             and selection_end - selection_start < self.duration_ms
         )
+        can_keep = (
+            has_waveform
+            and self.waveform.has_selection
+            and selection_end > selection_start
+            and selection_end <= self.duration_ms
+            and not (selection_start == 0 and selection_end == self.duration_ms)
+        )
         self.cut_button.setEnabled(can_cut and not self.is_busy)
+        self.keep_button.setEnabled(can_keep and not self.is_busy)
         self.clear_selection_button.setEnabled(
             has_source and self.waveform.has_selection and not self.is_busy
         )
@@ -1033,7 +1086,15 @@ class MP3TrackEditor(QGroupBox):
 
     def _playback_state_changed(self, state: PlaybackState) -> None:
         is_playing = state == PlaybackState.PlayingState
-        self.play_button.setText("Pause" if is_playing else "Play")
+        tooltip = "Pause playback" if is_playing else "Play selected audio"
+        icon = (
+            QStyle.StandardPixmap.SP_MediaPause
+            if is_playing
+            else QStyle.StandardPixmap.SP_MediaPlay
+        )
+        self.play_button.setIcon(self.style().standardIcon(icon))
+        self.play_button.setToolTip(tooltip)
+        self.play_button.setAccessibleName(tooltip)
         self.stop_button.setEnabled(state != PlaybackState.StoppedState)
         if state == PlaybackState.StoppedState:
             self.waveform.set_playhead(None)
@@ -1045,7 +1106,56 @@ class MP3TrackEditor(QGroupBox):
 
     def _set_muted(self, muted: bool) -> None:
         self.player.setVolume(0.0 if muted else 0.7)
-        self.mute_button.setText("Unmute" if muted else "Mute")
+        tooltip = "Unmute" if muted else "Mute"
+        icon = (
+            QStyle.StandardPixmap.SP_MediaVolumeMuted
+            if muted
+            else QStyle.StandardPixmap.SP_MediaVolume
+        )
+        self.mute_button.setIcon(self.style().standardIcon(icon))
+        self.mute_button.setToolTip(tooltip)
+        self.mute_button.setAccessibleName(tooltip)
+
+    def _keep_selection(self) -> None:
+        if self.source is None or not self.waveform.has_waveform:
+            return
+        start_ms = round(self.start_input.value() * 1000)
+        end_ms = round(self.end_input.value() * 1000)
+        try:
+            updated_segments = keep_timeline_segments(
+                self._segments,
+                start_ms,
+                end_ms,
+            )
+            updated_waveform = compose_waveform(
+                self._original_waveform,
+                self._source_duration_ms,
+                updated_segments,
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Unable to Keep Selection", str(exc))
+            return
+
+        if updated_segments == self._segments:
+            return
+
+        self._undo_stack.append(
+            EditSnapshot(
+                segments=self._segments,
+                selection_start_ms=start_ms,
+                selection_end_ms=end_ms,
+            )
+        )
+        self._stop_playback()
+        self._segments = updated_segments
+        self._has_unsaved_edits = self._segments != self._saved_segments
+        edited_duration = sum(
+            segment_end - segment_start for segment_start, segment_end in self._segments
+        )
+        self._set_edit_timeline(updated_waveform, edited_duration, 0, 0)
+        self.status_label.setText(
+            f"Kept {self._format_time(end_ms - start_ms)}. Use Undo to restore it."
+        )
 
     def _cut_selection(self) -> None:
         if self.source is None or not self.waveform.has_waveform:
@@ -1117,7 +1227,7 @@ class MP3TrackEditor(QGroupBox):
             snapshot.selection_start_ms,
             snapshot.selection_end_ms,
         )
-        self.status_label.setText("Last cut undone.")
+        self.status_label.setText("Last edit undone.")
 
     def _set_edit_timeline(
         self,
@@ -1369,7 +1479,6 @@ class MP3TrackEditor(QGroupBox):
         self.stop_button.setEnabled(False)
         self.mute_button.setEnabled(False)
         self.mute_button.setChecked(False)
-        self.mute_button.setText("Mute")
         self.delete_button.setEnabled(False)
         self.replace_radio.setEnabled(False)
         self.copy_radio.setEnabled(False)

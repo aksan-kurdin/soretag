@@ -881,8 +881,12 @@ class MainWindow(QMainWindow):
         self.previous_button.setToolTip("Previous track")
         self.previous_button.clicked.connect(lambda: self._navigate_track(-1))
         self.play_button = QPushButton("▶")
-        self.play_button.setFixedSize(30, 30)
+        play_font = self.play_button.font()
+        play_font.setPointSize(max(play_font.pointSize() + 8, 20))
+        self.play_button.setFont(play_font)
+        self.play_button.setFixedSize(60, 60)
         self.play_button.setToolTip("Play / pause selected track")
+        self.play_button.setAccessibleName("Play / pause selected track")
         self.play_button.clicked.connect(self._toggle_playback)
         self.stop_button = QPushButton("■")
         self.stop_button.setFixedSize(30, 30)
@@ -940,13 +944,12 @@ class MainWindow(QMainWindow):
         self.player_bar = QWidget()
         self.player_bar.setObjectName("playerControls")
         self.player_bar.setFixedHeight(72)
-        player_layout = QVBoxLayout(self.player_bar)
+        player_layout = QHBoxLayout(self.player_bar)
         player_layout.setContentsMargins(8, 4, 8, 4)
-        player_layout.setSpacing(2)
+        player_layout.setSpacing(6)
         transport_row = QHBoxLayout()
         for control in (
             self.previous_button,
-            self.play_button,
             self.stop_button,
             self.next_button,
             self.equalizer_preset_combo,
@@ -964,8 +967,18 @@ class MainWindow(QMainWindow):
             self.mute_button,
         ):
             seek_volume_row.addWidget(control)
-        player_layout.addLayout(transport_row)
-        player_layout.addLayout(seek_volume_row)
+        player_rows = QWidget()
+        player_rows_layout = QVBoxLayout(player_rows)
+        player_rows_layout.setContentsMargins(0, 0, 0, 0)
+        player_rows_layout.setSpacing(2)
+        player_rows_layout.addLayout(transport_row)
+        player_rows_layout.addLayout(seek_volume_row)
+        player_layout.addWidget(
+            self.play_button,
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
+        player_layout.addWidget(player_rows, 1)
 
         left_layout.addWidget(self.player_bar)
         self.setCentralWidget(self.main_splitter)
