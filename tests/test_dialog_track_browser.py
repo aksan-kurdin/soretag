@@ -504,6 +504,85 @@ class TrackBrowserTests(unittest.TestCase):
             dialog.deleteLater()
             self.app.processEvents()
 
+    def test_organizer_preview_updates_when_template_changes(self) -> None:
+        library_root = Path(self.temp_dir.name) / "library"
+        library_root.mkdir()
+        source = library_root / "song.mp3"
+        source.write_bytes(b"audio")
+        stat = source.stat()
+        track = AudioTrack(
+            path=str(source),
+            metadata=AudioMetadata(title="Song", artist="Artist", year="2024"),
+            rating=0,
+            file_size=stat.st_size,
+            modified_ns=stat.st_mtime_ns,
+        )
+        dialog = OrganizerDialog(
+            Catalog(Path(self.temp_dir.name) / "catalog.sqlite3"),
+            [track],
+            str(library_root),
+        )
+        try:
+            self.assertFalse(hasattr(dialog, "preview_button"))
+            self.assertEqual(len(dialog.plan), 1)
+            self.assertTrue(dialog.organize_button.isEnabled())
+            initial_destination = dialog.plan[0].destination
+
+            dialog.template_input.setText("<artist>\\<title>.<ext>")
+
+            self.assertEqual(dialog.plan[0].status, "Ready")
+            self.assertNotEqual(dialog.plan[0].destination, initial_destination)
+            self.assertEqual(
+                Path(dialog.plan[0].destination).relative_to(library_root).as_posix(),
+                "Artist/Song.mp3",
+            )
+            self.assertTrue(dialog.organize_button.isEnabled())
+
+            dialog.template_input.setText("")
+
+            self.assertEqual(dialog.plan, [])
+            self.assertEqual(dialog.table.rowCount(), 0)
+            self.assertFalse(dialog.organize_button.isEnabled())
+            self.assertIn("Preview unavailable", dialog.info_label.text())
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            self.app.processEvents()
+
+    def test_organizer_restores_last_destination_and_template(self) -> None:
+        library_root = Path(self.temp_dir.name) / "library"
+        library_root.mkdir()
+        child = library_root / "selected"
+        child.mkdir()
+        catalog_path = Path(self.temp_dir.name) / "catalog.sqlite3"
+        dialog = OrganizerDialog(Catalog(catalog_path), [], str(library_root))
+        try:
+            with patch(
+                "audio_manager.organizer_dialog.QFileDialog.getExistingDirectory",
+                return_value=str(child),
+            ):
+                dialog._browse()
+            dialog.template_input.setText("<artist>\\<album>.<ext>")
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            self.app.processEvents()
+
+        reopened = OrganizerDialog(Catalog(catalog_path), [], str(library_root))
+        try:
+            self.assertEqual(
+                Path(reopened.destination_input.text()),
+                child.resolve(),
+            )
+            self.assertEqual(
+                reopened.template_input.text(),
+                "<artist>\\<album>.<ext>",
+            )
+        finally:
+            reopened.close()
+            reopened.deleteLater()
+            self.app.processEvents()
+
     def test_multi_selection_tag_editor_applies_checked_fields_with_ctrl_s(self) -> None:
         window = MainWindow(Catalog(Path(self.temp_dir.name) / "catalog.sqlite3"))
         tracks = [

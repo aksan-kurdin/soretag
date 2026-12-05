@@ -15,7 +15,7 @@ from mutagen.mp4 import MP4, MP4Cover
 from audio_manager.models import AudioMetadata
 
 
-SUPPORTED_EXTENSIONS = {".mp3", ".m4a", ".wma"}
+SUPPORTED_EXTENSIONS = {".mp3", ".m4a", ".wma", ".mp4"}
 _RATING_EMAIL = "audio-library-manager"
 _ASF_SIGNATURE = b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c"
 

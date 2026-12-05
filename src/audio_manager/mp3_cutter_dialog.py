@@ -732,8 +732,8 @@ class MP3TrackEditor(QGroupBox):
         self.waveform.selectionChanged.connect(self._waveform_selection_changed)
         self.selection_length_label = QLabel("Selection length: 00:00.000")
 
-        self.keep_button = self._standard_icon_button(
-            QStyle.StandardPixmap.SP_DialogApplyButton,
+        self.keep_button = self._icon_button(
+            "⌗",
             "Keep selection and discard audio outside it",
         )
         self.keep_button.setEnabled(False)

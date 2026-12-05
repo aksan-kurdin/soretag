@@ -87,7 +87,21 @@ class OrganizerDialog(QDialog):
 
         self.library_root_input = QLineEdit(str(self.library_root))
         self.library_root_input.setReadOnly(True)
-        self.destination_input = QLineEdit(str(self.library_root))
+        saved_destination = str(
+            self.settings.value(
+                "organizer/destination",
+                str(self.library_root),
+                str,
+            )
+        )
+        if (
+            self._is_within_library_root(saved_destination)
+            and Path(saved_destination).is_dir()
+        ):
+            destination = Path(saved_destination).expanduser().resolve()
+        else:
+            destination = self.library_root
+        self.destination_input = QLineEdit(str(destination))
         self.destination_input.setReadOnly(True)
         self.browse_button = QPushButton("Browse…")
         self.browse_button.clicked.connect(self._browse)
@@ -109,8 +123,6 @@ class OrganizerDialog(QDialog):
             "<genre>, <track> (or legacy <track_number>), and <ext>. "
             "Folder separator: \\"
         )
-        self.preview_button = QPushButton("Preview")
-        self.preview_button.clicked.connect(self._build_preview)
         self.organize_button = QPushButton("Move Files")
         self.organize_button.setEnabled(False)
         self.organize_button.clicked.connect(self._confirm_and_organize)
@@ -121,7 +133,6 @@ class OrganizerDialog(QDialog):
         destination_row.addWidget(self.new_folder_button)
         template_row = QHBoxLayout()
         template_row.addWidget(self.template_input)
-        template_row.addWidget(self.preview_button)
 
         self.info_label = QLabel(
             f"{len(tracks):,} track(s) will be checked. Files are not overwritten; "
@@ -174,8 +185,9 @@ class OrganizerDialog(QDialog):
         layout.addWidget(self.table)
         layout.addWidget(self.organize_button, alignment=Qt.AlignmentFlag.AlignRight)
 
-        self.destination_input.textChanged.connect(self._invalidate_plan)
-        self.template_input.textChanged.connect(self._invalidate_plan)
+        self.destination_input.textChanged.connect(self._build_preview)
+        self.template_input.textChanged.connect(self._build_preview)
+        self._build_preview()
 
     def _browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(
@@ -261,19 +273,23 @@ class OrganizerDialog(QDialog):
         del checked
         self.template_input.insert(placeholder)
 
-    def _invalidate_plan(self) -> None:
+    def _clear_preview(self, message: str) -> None:
         self.plan = []
+        self.table.setRowCount(0)
         self.organize_button.setEnabled(False)
+        self.info_label.setText(f"Preview unavailable: {message}")
 
     def _build_preview(self) -> None:
+        self.settings.setValue("organizer/template", self.template_input.text())
         root = self.destination_input.text().strip()
         if not self._is_within_library_root(root):
-            QMessageBox.warning(
-                self,
-                "Invalid Destination Folder",
-                "The destination folder must stay inside the fixed Library Root.",
+            self._clear_preview(
+                "The destination folder must stay inside the fixed Library Root."
             )
             return
+        destination = Path(root).expanduser().resolve()
+        if destination.is_dir():
+            self.settings.setValue("organizer/destination", str(destination))
         try:
             plan = build_organization_plan(
                 self.tracks,
@@ -282,7 +298,7 @@ class OrganizerDialog(QDialog):
                 self.protected_terms,
             )
         except ValueError as exc:
-            QMessageBox.warning(self, "Invalid Template", str(exc))
+            self._clear_preview(str(exc))
             return
 
         self.plan = plan
@@ -308,7 +324,6 @@ class OrganizerDialog(QDialog):
             f"{invalid} need review."
         )
         self.organize_button.setEnabled(ready > 0)
-        self.settings.setValue("organizer/template", self.template_input.text())
 
     def _confirm_and_organize(self) -> None:
         ready = sum(item.status == "Ready" for item in self.plan)
@@ -325,7 +340,6 @@ class OrganizerDialog(QDialog):
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        self.preview_button.setEnabled(False)
         self.organize_button.setEnabled(False)
         self.destination_input.setEnabled(False)
         self.template_input.setEnabled(False)
@@ -366,11 +380,11 @@ class OrganizerDialog(QDialog):
 
     def _organization_failed(self, error: str) -> None:
         QMessageBox.critical(self, "Organizer Failed", error)
-        self.preview_button.setEnabled(True)
         self.destination_input.setEnabled(True)
         self.template_input.setEnabled(True)
         self.browse_button.setEnabled(True)
         self.new_folder_button.setEnabled(True)
+        self._build_preview()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.worker and self.worker.isRunning():

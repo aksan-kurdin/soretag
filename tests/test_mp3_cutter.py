@@ -217,6 +217,8 @@ class MP3CutterTests(unittest.TestCase):
             self.assertFalse(editor.play_button.icon().isNull())
             self.assertEqual(editor.mute_button.text(), "")
             self.assertFalse(editor.mute_button.icon().isNull())
+            self.assertEqual(editor.keep_button.text(), "⌗")
+            self.assertEqual(editor.cut_button.text(), "✂")
             editor.deleteLater()
 
     def test_editor_supports_multiple_undo_steps_to_saved_baseline(self) -> None:
